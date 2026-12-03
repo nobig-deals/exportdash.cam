@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useEffect, useState, useCallback, lazy, Suspense, ReactNode, useMemo } from 'react';
+import { useRef, useEffect, useLayoutEffect, useState, useCallback, lazy, Suspense, ReactNode, useMemo } from 'react';
 import { useSeiData } from '@/hooks/useSeiData';
 import { TelemetryCard } from './TelemetryCard';
 import { VideoSequence, ANGLE_LABELS, ANGLE_ORDER, VideoMoment, TrimPoints, CameraSegment, LayoutCameraConfig, DEFAULT_LAYOUT_CONFIG, loadLayoutConfig, saveLayoutConfig, FormatType, FORMAT_PRESETS, getFormatPreset, PortraitLayoutType, PortraitCameraConfig, PORTRAIT_LAYOUTS, getPortraitLayout, loadPortraitLayout, savePortraitLayout, loadPortraitCameraConfig, savePortraitCameraConfig, DEFAULT_PORTRAIT_CAMERA_CONFIG, AlignPosition, PortraitAlignConfig, DEFAULT_PORTRAIT_ALIGN_CONFIG, loadPortraitAlignConfig, savePortraitAlignConfig, formatLocalDate } from '@/types/video';
@@ -46,6 +46,7 @@ import { LayoutConfigPopover } from './LayoutConfigPopover';
 import { PortraitCameraSelector } from './PortraitCameraSelector';
 import { TelemetryTimeline } from './TelemetryTimeline';
 import { Tooltip } from './Tooltip';
+import { mediaUrl } from '@/lib/remote-file';
 
 // Lazy load MapView to avoid SSR issues with Leaflet
 const MapView = lazy(() => import('./MapView').then(mod => ({ default: mod.MapView })));
@@ -56,6 +57,8 @@ interface VideoPlayerProps {
   onSelectSequence: (sequence: VideoSequence) => void;
   onClear: () => void;
   onAddFiles: (files: File[]) => void;
+  /** Shows a "Back to Clips" button (when the server clip list is on). */
+  onBack?: () => void;
 }
 
 const ANGLE_ICONS: Record<string, ReactNode> = {
@@ -131,11 +134,34 @@ export function VideoPlayer({
   onSelectSequence,
   onClear,
   onAddFiles,
+  onBack,
 }: VideoPlayerProps) {
   const [showSequenceMenu, setShowSequenceMenu] = useState(false);
   const mainVideoRef = useRef<HTMLVideoElement>(null);
   const videoRefs = useRef<Record<string, HTMLVideoElement | null>>({});
+
   const containerRef = useRef<HTMLDivElement>(null);
+
+  // On close, detach every video's source so Chrome stops their downloads and
+  // frees decoders and buffers at once, not at garbage collection. Streamed
+  // clips otherwise keep the browser's connections busy (the next page's
+  // requests queue for seconds), and several events opened in one page can
+  // leave new videos stuck on their first frame. The container is noted after
+  // every render (the first render can be a placeholder without it), and the
+  // layout-effect clean-up runs while its <video> elements are still in it.
+  const lastContainerRef = useRef<HTMLDivElement | null>(null);
+  useLayoutEffect(() => {
+    if (containerRef.current) lastContainerRef.current = containerRef.current;
+  });
+  useLayoutEffect(() => {
+    return () => {
+      lastContainerRef.current?.querySelectorAll('video').forEach((v) => {
+        v.pause();
+        v.removeAttribute('src');
+        v.load();
+      });
+    };
+  }, []);
   const videoContainerRef = useRef<HTMLDivElement>(null);
 
   // Playback state
@@ -324,7 +350,7 @@ export function VideoPlayer({
 
     const urls: Record<string, string> = {};
     for (const video of currentMoment.videos) {
-      urls[video.angle] = URL.createObjectURL(video.file);
+      urls[video.angle] = mediaUrl(video.file);
     }
     setVideoUrls(urls);
 
@@ -343,7 +369,7 @@ export function VideoPlayer({
     const nextMoment = sequence.moments[currentMomentIndex + 1];
     const urls: Record<string, string> = {};
     for (const video of nextMoment.videos) {
-      urls[video.angle] = URL.createObjectURL(video.file);
+      urls[video.angle] = mediaUrl(video.file);
     }
     setPreloadedUrls(urls);
 
@@ -1015,14 +1041,14 @@ export function VideoPlayer({
       className={`flex flex-col gap-2 ${
         isFullscreen
           ? 'fixed inset-0 z-50 bg-black p-4'
-          : 'max-w-[1800px] mx-auto h-[calc(100vh-2rem)]'
+          : 'max-w-[1800px] mx-auto h-[calc(100dvh-2rem)]'
       }`}
     >
       {/* Video Container with Overlays */}
       <div
         ref={videoContainerRef}
         className={`relative bg-black rounded-xl overflow-hidden flex items-center justify-center ${
-          isFullscreen ? 'flex-1' : isPortraitFormat ? 'h-[60vh] self-center' : 'max-h-[60vh]'
+          isFullscreen ? 'flex-1' : isPortraitFormat ? 'h-[60vh] self-center' : 'flex-1 min-h-[160px]'
         }`}
         style={isPortraitFormat ? { aspectRatio: `${formatPreset.aspectRatio}` } : undefined}
       >
@@ -1114,8 +1140,10 @@ export function VideoPlayer({
         </div>
       </div>
 
-      {/* Controls Area - Scrollable if needed */}
-      <div className={`flex-1 overflow-y-auto space-y-2 min-h-0 ${isFullscreen ? '' : ''}`}>
+      {/* Controls Area - natural height; the video above gets the rest
+          Scrolls only if taller than 60% of the
+          screen, e.g. with a large panel open. */}
+      <div className="shrink-0 max-h-[60dvh] overflow-y-auto space-y-2">
         {/* Playback Controls - Under Video */}
         <div className="bg-gray-800/50 rounded-xl px-4 py-3">
         <div className="flex items-center gap-2">
@@ -1520,6 +1548,17 @@ export function VideoPlayer({
                 {sequences.length > 1 ? `${sequences.indexOf(sequence) + 1}/${sequences.length}` : 'Files'}
               </span>
             </button>
+
+            {/* Back to the server clip list (only when that list is on) */}
+            {onBack && (
+              <button
+                onClick={onBack}
+                className="flex items-center gap-1 px-2 py-1.5 rounded text-xs font-medium transition-all bg-gray-700 text-gray-300 hover:bg-gray-600"
+              >
+                <IconArrowLeft size={14} />
+                <span>Back to Clips</span>
+              </button>
+            )}
 
             {/* Sequence Dialog */}
             {showSequenceMenu && (

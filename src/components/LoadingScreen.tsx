@@ -4,6 +4,8 @@ import { ProcessingProgress } from '@/types/video';
 
 interface LoadingScreenProps {
   progress: ProcessingProgress;
+  /** The drag-and-drop tip; off when files don't come from a drop (SHOW_DROP_ZONE=false). */
+  showTip?: boolean;
 }
 
 const STAGES = [
@@ -12,7 +14,7 @@ const STAGES = [
   { id: 'ready', label: 'Ready', description: 'Preparing playback' },
 ] as const;
 
-export function LoadingScreen({ progress }: LoadingScreenProps) {
+export function LoadingScreen({ progress, showTip = true }: LoadingScreenProps) {
   const { stage, current, total, message } = progress;
   const percentage = total > 0 ? Math.round((current / total) * 100) : 0;
 
@@ -125,11 +127,13 @@ export function LoadingScreen({ progress }: LoadingScreenProps) {
         </div>
 
         {/* Tip */}
-        <div className="mt-8 text-center">
-          <p className="text-xs text-gray-500">
-            Tip: For best results, drop entire folders from your Tesla USB drive
-          </p>
-        </div>
+        {showTip && (
+          <div className="mt-8 text-center">
+            <p className="text-xs text-gray-500">
+              Tip: For best results, drop entire folders from your Tesla USB drive
+            </p>
+          </div>
+        )}
       </div>
     </div>
   );
