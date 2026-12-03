@@ -1,7 +1,9 @@
 'use client';
 
-import { useState, useCallback, useRef } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
+import { useAppConfig } from '@/lib/app-config';
 import { DropZone } from '@/components/DropZone';
+import { ServerClips } from '@/components/ServerClips';
 import { VideoPlayer } from '@/components/VideoPlayer';
 import { LoadingScreen } from '@/components/LoadingScreen';
 import { DecryptDialog } from '@/components/DecryptDialog';
@@ -19,6 +21,7 @@ import {
 } from '@/lib/tesla-decrypt';
 
 export default function Home() {
+  const config = useAppConfig();
   const [sequences, setSequences] = useState<VideoSequence[]>([]);
   const [selectedSequence, setSelectedSequence] = useState<VideoSequence | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
@@ -153,7 +156,33 @@ export default function Home() {
     [pendingDecrypt, runPipeline]
   );
 
+  // Opening a clip adds a browser history entry,
+  // so Back (button, browser or phone gesture) returns to the clip list.
+  // Only with the server clip list on; otherwise behaves as before.
+  const backToClips = !!config?.showServerClips;
+  useEffect(() => {
+    if (backToClips && sequences.length > 0 && !window.history.state?.player) {
+      window.history.pushState({ ...window.history.state, player: true }, '');
+    }
+  }, [backToClips, sequences.length]);
+
+  useEffect(() => {
+    const onPop = () => {
+      if (!window.history.state?.player) {
+        loadedFilesRef.current = [];
+        setSequences([]);
+        setSelectedSequence(null);
+      }
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+
   const handleClear = useCallback(() => {
+    if (window.history.state?.player) {
+      window.history.back(); // popstate clears
+      return;
+    }
     loadedFilesRef.current = [];
     setSequences([]);
     setSelectedSequence(null);
@@ -184,8 +213,10 @@ export default function Home() {
         {sequences.length === 0 ? (
           /* Empty State */
           <div className="max-w-4xl mx-auto">
-            <DropZone onFilesAdded={handleFilesAdded} hasVideos={false} />
+            {config?.showServerClips && <ServerClips onFilesAdded={handleFilesAdded} />}
+            {config?.showDropZone && <DropZone onFilesAdded={handleFilesAdded} hasVideos={false} />}
 
+            {config?.showFeatures && (<>
             {/* Features */}
             <div className="mt-12 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {/* Privacy First */}
@@ -339,6 +370,7 @@ export default function Home() {
               </div>
 
             </div>
+            </>)}
 
             {/* Credits */}
             <div className="mt-16 pt-8 border-t border-gray-800 text-center">
@@ -407,6 +439,7 @@ export default function Home() {
             selectedSequence={selectedSequence}
             onSelectSequence={setSelectedSequence}
             onClear={handleClear}
+            onBack={backToClips ? handleClear : undefined}
             onAddFiles={handleFilesAdded}
           />
         )}

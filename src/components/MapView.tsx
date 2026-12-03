@@ -142,10 +142,24 @@ export function MapView({ seiData, heading }: MapViewProps) {
         </div>
       )}
 
-      {/* No GPS overlay */}
+      {/* No GPS: an opaque, generic grey map drawing instead of the default
+          location's tiles. */}
       {isMapReady && !hasValidCoords && (
-        <div className="absolute inset-0 flex items-center justify-center bg-gray-900/80 backdrop-blur-sm">
-          <div className="text-center text-gray-500 text-sm">
+        <div className="absolute inset-0 z-[1000] flex items-center justify-center bg-gray-800">
+          <svg className="absolute inset-0 w-full h-full" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+            <rect width="100" height="100" fill="#1f2937" />
+            <rect x="62" y="8" width="26" height="20" rx="2" fill="#253041" />
+            <rect x="10" y="60" width="30" height="26" rx="2" fill="#253041" />
+            <g stroke="#374151" fill="none" strokeLinecap="round">
+              <path d="M-5 35 C 25 30, 45 45, 105 38" strokeWidth="4" />
+              <path d="M48 -5 C 44 30, 56 60, 50 105" strokeWidth="3" />
+              <path d="M-5 75 L 105 68" strokeWidth="2" />
+              <path d="M78 -5 L 84 105" strokeWidth="2" />
+              <path d="M18 -5 L 24 50 L 8 105" strokeWidth="1.5" />
+              <path d="M50 52 L 105 90" strokeWidth="1.5" />
+            </g>
+          </svg>
+          <div className="relative text-center text-gray-400 text-sm">
             <svg className="w-8 h-8 mx-auto mb-2 opacity-50" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />

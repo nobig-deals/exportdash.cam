@@ -56,6 +56,8 @@ interface VideoPlayerProps {
   onSelectSequence: (sequence: VideoSequence) => void;
   onClear: () => void;
   onAddFiles: (files: File[]) => void;
+  /** Shows a "Back to Clips" button (when the server clip list is on). */
+  onBack?: () => void;
 }
 
 const ANGLE_ICONS: Record<string, ReactNode> = {
@@ -131,6 +133,7 @@ export function VideoPlayer({
   onSelectSequence,
   onClear,
   onAddFiles,
+  onBack,
 }: VideoPlayerProps) {
   const [showSequenceMenu, setShowSequenceMenu] = useState(false);
   const mainVideoRef = useRef<HTMLVideoElement>(null);
@@ -1015,14 +1018,14 @@ export function VideoPlayer({
       className={`flex flex-col gap-2 ${
         isFullscreen
           ? 'fixed inset-0 z-50 bg-black p-4'
-          : 'max-w-[1800px] mx-auto h-[calc(100vh-2rem)]'
+          : 'max-w-[1800px] mx-auto h-[calc(100dvh-2rem)]'
       }`}
     >
       {/* Video Container with Overlays */}
       <div
         ref={videoContainerRef}
         className={`relative bg-black rounded-xl overflow-hidden flex items-center justify-center ${
-          isFullscreen ? 'flex-1' : isPortraitFormat ? 'h-[60vh] self-center' : 'max-h-[60vh]'
+          isFullscreen ? 'flex-1' : isPortraitFormat ? 'h-[60vh] self-center' : 'flex-1 min-h-[160px]'
         }`}
         style={isPortraitFormat ? { aspectRatio: `${formatPreset.aspectRatio}` } : undefined}
       >
@@ -1114,8 +1117,10 @@ export function VideoPlayer({
         </div>
       </div>
 
-      {/* Controls Area - Scrollable if needed */}
-      <div className={`flex-1 overflow-y-auto space-y-2 min-h-0 ${isFullscreen ? '' : ''}`}>
+      {/* Controls Area - natural height; the video above gets the rest
+          Scrolls only if taller than 60% of the
+          screen, e.g. with a large panel open. */}
+      <div className="shrink-0 max-h-[60dvh] overflow-y-auto space-y-2">
         {/* Playback Controls - Under Video */}
         <div className="bg-gray-800/50 rounded-xl px-4 py-3">
         <div className="flex items-center gap-2">
@@ -1520,6 +1525,17 @@ export function VideoPlayer({
                 {sequences.length > 1 ? `${sequences.indexOf(sequence) + 1}/${sequences.length}` : 'Files'}
               </span>
             </button>
+
+            {/* Back to the server clip list (only when that list is on) */}
+            {onBack && (
+              <button
+                onClick={onBack}
+                className="flex items-center gap-1 px-2 py-1.5 rounded text-xs font-medium transition-all bg-gray-700 text-gray-300 hover:bg-gray-600"
+              >
+                <IconArrowLeft size={14} />
+                <span>Back to Clips</span>
+              </button>
+            )}
 
             {/* Sequence Dialog */}
             {showSequenceMenu && (

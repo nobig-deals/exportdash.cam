@@ -61,6 +61,32 @@ docker compose up
 
 Open [http://localhost:8080](http://localhost:8080)
 
+### Self-hosted options
+
+If your clips already land on a server (for example a NAS that TeslaUSB or
+Sentry USB archives to), mount that folder into the container and the start
+screen lists its events: newest first, with thumbnail and place, one click to
+play. Events still being copied show as "Waiting for clips…", and the list
+refreshes every 30 seconds.
+
+```yaml
+services:
+  app:
+    build: .
+    ports:
+      - "8080:80"
+    environment:
+      - SHOW_SERVER_CLIPS=true    # list events from the folder mounted at /clips
+      - SHOW_DROP_ZONE=true       # drag-and-drop / browse box
+      - SHOW_FEATURE_CARDS=true   # feature cards on the start screen
+    volumes:
+      - /path/to/TeslaCam:/clips:ro   # contains SavedClips/ and/or SentryClips/
+```
+
+All three are optional. Unset, the start screen is the same as on exportdash.cam
+(no server list). The folder is served read-only to anyone who can reach the
+container, so keep it on a trusted network.
+
 ## How It Works
 
 Tesla dashcam videos contain embedded SEI (Supplemental Enhancement Information) metadata with telemetry data:
