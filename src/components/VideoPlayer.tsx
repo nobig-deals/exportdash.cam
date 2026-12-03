@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useEffect, useState, useCallback, lazy, Suspense, ReactNode, useMemo } from 'react';
+import { useRef, useEffect, useLayoutEffect, useState, useCallback, lazy, Suspense, ReactNode, useMemo } from 'react';
 import { useSeiData } from '@/hooks/useSeiData';
 import { TelemetryCard } from './TelemetryCard';
 import { VideoSequence, ANGLE_LABELS, ANGLE_ORDER, VideoMoment, TrimPoints, CameraSegment, LayoutCameraConfig, DEFAULT_LAYOUT_CONFIG, loadLayoutConfig, saveLayoutConfig, FormatType, FORMAT_PRESETS, getFormatPreset, PortraitLayoutType, PortraitCameraConfig, PORTRAIT_LAYOUTS, getPortraitLayout, loadPortraitLayout, savePortraitLayout, loadPortraitCameraConfig, savePortraitCameraConfig, DEFAULT_PORTRAIT_CAMERA_CONFIG, AlignPosition, PortraitAlignConfig, DEFAULT_PORTRAIT_ALIGN_CONFIG, loadPortraitAlignConfig, savePortraitAlignConfig, formatLocalDate } from '@/types/video';
@@ -46,6 +46,7 @@ import { LayoutConfigPopover } from './LayoutConfigPopover';
 import { PortraitCameraSelector } from './PortraitCameraSelector';
 import { TelemetryTimeline } from './TelemetryTimeline';
 import { Tooltip } from './Tooltip';
+import { mediaUrl } from '@/lib/remote-file';
 
 // Lazy load MapView to avoid SSR issues with Leaflet
 const MapView = lazy(() => import('./MapView').then(mod => ({ default: mod.MapView })));
@@ -138,7 +139,29 @@ export function VideoPlayer({
   const [showSequenceMenu, setShowSequenceMenu] = useState(false);
   const mainVideoRef = useRef<HTMLVideoElement>(null);
   const videoRefs = useRef<Record<string, HTMLVideoElement | null>>({});
+
   const containerRef = useRef<HTMLDivElement>(null);
+
+  // On close, detach every video's source so Chrome stops their downloads and
+  // frees decoders and buffers at once, not at garbage collection. Streamed
+  // clips otherwise keep the browser's connections busy (the next page's
+  // requests queue for seconds), and several events opened in one page can
+  // leave new videos stuck on their first frame. The container is noted after
+  // every render (the first render can be a placeholder without it), and the
+  // layout-effect clean-up runs while its <video> elements are still in it.
+  const lastContainerRef = useRef<HTMLDivElement | null>(null);
+  useLayoutEffect(() => {
+    if (containerRef.current) lastContainerRef.current = containerRef.current;
+  });
+  useLayoutEffect(() => {
+    return () => {
+      lastContainerRef.current?.querySelectorAll('video').forEach((v) => {
+        v.pause();
+        v.removeAttribute('src');
+        v.load();
+      });
+    };
+  }, []);
   const videoContainerRef = useRef<HTMLDivElement>(null);
 
   // Playback state
@@ -327,7 +350,7 @@ export function VideoPlayer({
 
     const urls: Record<string, string> = {};
     for (const video of currentMoment.videos) {
-      urls[video.angle] = URL.createObjectURL(video.file);
+      urls[video.angle] = mediaUrl(video.file);
     }
     setVideoUrls(urls);
 
@@ -346,7 +369,7 @@ export function VideoPlayer({
     const nextMoment = sequence.moments[currentMomentIndex + 1];
     const urls: Record<string, string> = {};
     for (const video of nextMoment.videos) {
-      urls[video.angle] = URL.createObjectURL(video.file);
+      urls[video.angle] = mediaUrl(video.file);
     }
     setPreloadedUrls(urls);
 

@@ -6,6 +6,7 @@ import { SeiData, SeiWithFrameIndex } from '@/lib/dashcam-mp4';
 import { Muxer, ArrayBufferTarget } from 'mp4-muxer';
 import { VideoSequence, TrimPoints, CameraSegment, formatDuration, LayoutCameraConfig, DEFAULT_LAYOUT_CONFIG, ANGLE_LABELS, FormatType, getFormatPreset, PortraitLayoutType, PortraitCameraConfig, getPortraitLayout, DEFAULT_PORTRAIT_CAMERA_CONFIG, AlignPosition, PortraitAlignConfig, DEFAULT_PORTRAIT_ALIGN_CONFIG, formatLocalDate } from '@/types/video';
 import { Tooltip } from './Tooltip';
+import { mediaUrl } from '@/lib/remote-file';
 
 type LayoutType = 'single' | 'pip' | 'triple' | 'all';
 
@@ -687,7 +688,7 @@ export function VideoExporter({
     const loadVideoInto = (videoEl: HTMLVideoElement, file: File, prevUrl: string | null): Promise<string> => {
       return new Promise((resolve, reject) => {
         if (prevUrl) URL.revokeObjectURL(prevUrl);
-        const url = URL.createObjectURL(file);
+        const url = mediaUrl(file);
         videoEl.src = url;
         videoEl.onloadedmetadata = () => resolve(url);
         videoEl.onerror = () => reject(new Error(`Failed to load ${file.name}`));
@@ -753,7 +754,7 @@ export function VideoExporter({
         if (pillarVideo) {
           const pv = document.createElement('video');
           pv.muted = true;
-          const pvUrl = URL.createObjectURL(pillarVideo.file);
+          const pvUrl = mediaUrl(pillarVideo.file);
           await new Promise<void>((resolve) => {
             pv.onloadedmetadata = () => { pillarW = pv.videoWidth; pillarH = pv.videoHeight; resolve(); };
             pv.onerror = () => resolve();

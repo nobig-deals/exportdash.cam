@@ -21,6 +21,7 @@ import {
   ANGLE_ORDER,
   formatLocalDate,
 } from '@/types/video';
+import { mediaUrl } from './remote-file';
 
 /** Gap threshold in seconds - clips within this gap are considered consecutive */
 const SEQUENCE_GAP_THRESHOLD_SECONDS = 65;
@@ -28,17 +29,26 @@ const SEQUENCE_GAP_THRESHOLD_SECONDS = 65;
 /** Get video duration using HTMLVideoElement */
 async function getVideoDuration(file: File): Promise<number> {
   return new Promise((resolve) => {
-    const url = URL.createObjectURL(file);
+    const url = mediaUrl(file);
     const video = document.createElement('video');
     video.preload = 'metadata';
+    // Detach the source when done so the element doesn't hold a decoder or
+    // its data until garbage collection.
+    const release = () => {
+      video.removeAttribute('src');
+      video.load();
+    };
 
     video.onloadedmetadata = () => {
       URL.revokeObjectURL(url);
-      resolve(video.duration && isFinite(video.duration) ? video.duration : 60);
+      const d = video.duration;
+      release();
+      resolve(d && isFinite(d) ? d : 60);
     };
 
     video.onerror = () => {
       URL.revokeObjectURL(url);
+      release();
       resolve(60); // Default to 60 seconds if metadata fails
     };
 

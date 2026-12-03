@@ -191,7 +191,7 @@ export default function Home() {
   return (
     <div className="min-h-screen bg-gray-950 text-white">
       {/* Loading Screen */}
-      {isProcessing && <LoadingScreen progress={processingProgress} />}
+      {isProcessing && <LoadingScreen progress={processingProgress} showTip={config?.showDropZone !== false} />}
 
       {/* Decrypt prompt for encrypted Tesla clips */}
       {pendingDecrypt && (

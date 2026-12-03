@@ -4,6 +4,7 @@ import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import protobuf from 'protobufjs';
 import { DashcamMP4, SeiData, SeiWithFrameIndex, SeiMetadataType } from '@/lib/dashcam-mp4';
 import { VideoSequence } from '@/types/video';
+import { readAll } from '@/lib/remote-file';
 
 interface UseSeiDataResult {
   seiData: SeiData | null;
@@ -60,6 +61,11 @@ export function useSeiData(
       return;
     }
 
+    // Stop reading when the sequence changes or the player closes: with clips
+    // streamed from a server, a loader left running keeps downloading every
+    // front-camera file and holds up the browser's other requests.
+    const abort = new AbortController();
+
     const extractAllSei = async () => {
       setIsLoading(true);
       setError(null);
@@ -95,9 +101,11 @@ export function useSeiData(
             continue;
           }
 
+          if (abort.signal.aborted) return;
           try {
             console.log(`[SEI] Processing moment ${momentIdx}: ${videoFile.name}`);
-            const arrayBuffer = await videoFile.arrayBuffer();
+            const arrayBuffer = await readAll(videoFile, abort.signal);
+            if (abort.signal.aborted) return;
             const mp4 = new DashcamMP4(arrayBuffer);
 
             // Get FPS from first valid video
@@ -175,6 +183,7 @@ export function useSeiData(
         }
         // --- END DEBUG ---
 
+        if (abort.signal.aborted) return;
         setAllSeiMessages(allMessages);
         setFps(sequenceFps);
         lastSequenceKeyRef.current = sequenceKey;
@@ -183,14 +192,16 @@ export function useSeiData(
           setError('No Tesla metadata found in this video. Make sure this is a Tesla dashcam recording.');
         }
       } catch (err) {
+        if (abort.signal.aborted) return;
         console.error('[SEI] Error extracting SEI:', err);
         setError(err instanceof Error ? err.message : 'Failed to extract metadata');
       } finally {
-        setIsLoading(false);
+        if (!abort.signal.aborted) setIsLoading(false);
       }
     };
 
     extractAllSei();
+    return () => abort.abort();
   }, [sequence?.id, sequence?.clipCount]);
 
   // Find SEI data for current absolute time with GPS interpolation

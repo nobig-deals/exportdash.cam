@@ -6,11 +6,13 @@
 // instead of browsing for files.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { RemoteFile } from '@/lib/remote-file';
 
 interface Entry {
   name: string;
   type: 'directory' | 'file';
   size?: number;
+  mtime?: string;
 }
 
 interface EventInfo {
@@ -99,7 +101,6 @@ export function ServerClips({ onFilesAdded }: { onFilesAdded: (files: File[]) =>
   const [events, setEvents] = useState<EventInfo[] | null>(null);
   const [loading, setLoading] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [progress, setProgress] = useState(0); // 0..1 of the clip being loaded
   const abortRef = useRef<AbortController | null>(null);
 
   const cancel = useCallback(() => {
@@ -142,44 +143,35 @@ export function ServerClips({ onFilesAdded }: { onFilesAdded: (files: File[]) =>
     };
   }, []);
 
-  // Downloads every file of the event (reporting bytes as they arrive), then
-  // hands them to the player. Cancel aborts all the downloads.
+  // Hands the event to the player as RemoteFiles: the videos stream from the
+  // server as they play, so nothing big is downloaded first. Only event.json
+  // (a few hundred bytes) is fetched here. Cancel stops that and the hand-over.
   const load = useCallback(
     async (ev: EventInfo) => {
       const ctrl = new AbortController();
       abortRef.current = ctrl;
       setLoading(ev.folder + '/' + ev.name);
-      setProgress(0);
       setError(null);
       try {
         const base = `${ROOT}${ev.folder}/${ev.name}/`;
         const entries = (await list(`${ev.folder}/${ev.name}/`)).filter(
           (e) => e.type === 'file' && (e.name.endsWith('.mp4') || e.name === 'event.json')
         );
-        const total = entries.reduce((n, e) => n + (e.size ?? 0), 0) || 1;
-        let received = 0;
-        const files = await Promise.all(
-          entries.map(async (e) => {
-            const res = await fetch(base + encodeURIComponent(e.name), { signal: ctrl.signal });
-            if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
-            const reader = res.body.getReader();
-            const chunks: Uint8Array[] = [];
-            for (;;) {
-              const { done, value } = await reader.read();
-              if (done) break;
-              chunks.push(value);
-              received += value.length;
-              setProgress(Math.min(received / total, 1));
-            }
-            return new File(chunks as BlobPart[], e.name, {
-              type: e.name.endsWith('.mp4') ? 'video/mp4' : 'application/json',
-            });
-          })
-        );
+        const files: File[] = [];
+        for (const e of entries) {
+          const url = base + encodeURIComponent(e.name);
+          const modified = e.mtime ? Date.parse(e.mtime) : undefined;
+          if (e.name.endsWith('.mp4')) {
+            files.push(new RemoteFile(url, e.name, e.size ?? 0, 'video/mp4', modified));
+          } else {
+            const blob = await (await fetch(url, { signal: ctrl.signal })).blob();
+            files.push(new File([blob], e.name, { type: 'application/json', lastModified: modified }));
+          }
+        }
         if (ctrl.signal.aborted) return;
         onFilesAdded(files);
       } catch {
-        if (!ctrl.signal.aborted) setError('Could not load that clip.');
+        if (!ctrl.signal.aborted) setError('Could not open that clip.');
       } finally {
         if (abortRef.current === ctrl) abortRef.current = null;
         setLoading(null);
@@ -241,13 +233,10 @@ export function ServerClips({ onFilesAdded }: { onFilesAdded: (files: File[]) =>
                     Waiting for clips…
                   </div>
                 )}
-                {/* Loading: progress and Cancel over the thumbnail, so the card keeps its size */}
+                {/* Opening: status and Cancel over the thumbnail, so the card keeps its size */}
                 {isLoading && (
                   <div className="absolute inset-0 bg-black/70 flex flex-col items-center justify-center gap-2 px-6">
-                    <span className="text-sm text-blue-300">Loading… {Math.round(progress * 100)}%</span>
-                    <div className="w-full h-1.5 rounded bg-gray-700 overflow-hidden">
-                      <div className="h-full bg-blue-500" style={{ width: `${progress * 100}%` }} />
-                    </div>
+                    <span className="text-sm text-blue-300">Opening…</span>
                     <button
                       type="button"
                       onClick={(e) => {
