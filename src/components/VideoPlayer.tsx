@@ -271,11 +271,7 @@ export function VideoPlayer({
   // Get the main video file for SEI data
   const mainVideo = currentMoment?.videos.find(v => v.angle === 'front') || currentMoment?.videos[0];
 
-  const { seiData, isLoading, error, allSeiMessages, fps } = useSeiData(
-    sequence,
-    currentMomentIndex,
-    absoluteTime
-  );
+  const { seiData, isLoading, error, allSeiMessages } = useSeiData(sequence, absoluteTime);
 
   // Map SEI data with event.json GPS fallback
   const mapSeiData = useMemo(() => {
@@ -1490,7 +1486,6 @@ export function VideoPlayer({
               sequence={sequence}
               selectedAngle={selectedAngle}
               allSeiMessages={allSeiMessages}
-              fps={fps}
               speedUnit={speedUnit}
               filename={`tesla-${sequence.dateRange}-${sequence.timeRange.split(' - ')[0].replace(/:/g, '-')}`}
               trimPoints={trimPoints}
@@ -1615,7 +1610,6 @@ export function VideoPlayer({
         {totalDuration > 0 && (
           <TelemetryTimeline
             allSeiMessages={allSeiMessages}
-            fps={fps}
             duration={totalDuration}
             currentTime={absoluteTime}
             onSeek={handleTimelineSeek}
