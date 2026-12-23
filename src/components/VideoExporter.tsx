@@ -2,7 +2,8 @@
 
 import { useState, useRef, useCallback, useEffect } from 'react';
 import { IconDownload, IconPlayerStop, IconLoader2, IconCheck, IconAlertTriangle, IconRefresh } from '@tabler/icons-react';
-import { SeiData, SeiWithFrameIndex } from '@/lib/dashcam-mp4';
+import type { SeiData } from '@/lib/dashcam-mp4';
+import { telemetryAt, type TimedSei } from '@/lib/telemetry-time';
 import { Muxer, ArrayBufferTarget } from 'mp4-muxer';
 import { VideoSequence, TrimPoints, CameraSegment, formatDuration, LayoutCameraConfig, DEFAULT_LAYOUT_CONFIG, ANGLE_LABELS, FormatType, getFormatPreset, PortraitLayoutType, PortraitCameraConfig, getPortraitLayout, DEFAULT_PORTRAIT_CAMERA_CONFIG, AlignPosition, PortraitAlignConfig, DEFAULT_PORTRAIT_ALIGN_CONFIG, formatLocalDate } from '@/types/video';
 import { Tooltip } from './Tooltip';
@@ -64,8 +65,7 @@ function describeExport({
 interface VideoExporterProps {
   sequence: VideoSequence;
   selectedAngle: string;
-  allSeiMessages: SeiWithFrameIndex[];
-  fps: number;
+  allSeiMessages: TimedSei[];
   speedUnit: 'mph' | 'kmh';
   filename?: string;
   trimPoints?: TrimPoints | null;
@@ -156,7 +156,6 @@ export function VideoExporter({
   sequence,
   selectedAngle,
   allSeiMessages,
-  fps,
   speedUnit,
   filename = 'tesla-cam-export',
   trimPoints,
@@ -187,50 +186,9 @@ export function VideoExporter({
     };
   }, [exportUrl]);
 
-  // Get SEI data for a specific time with GPS interpolation between sparse messages
   const getSeiForTime = useCallback(
-    (time: number): SeiData | null => {
-      if (allSeiMessages.length === 0) return null;
-
-      const frameIndex = Math.floor(time * fps);
-
-      // Binary search for last SEI message at or before this frame
-      let left = 0;
-      let right = allSeiMessages.length - 1;
-
-      while (left < right) {
-        const mid = Math.floor((left + right + 1) / 2);
-        if (allSeiMessages[mid].frameIndex <= frameIndex) {
-          left = mid;
-        } else {
-          right = mid - 1;
-        }
-      }
-
-      const before = allSeiMessages[left];
-      if (!before) return null;
-
-      // Interpolate GPS between bracketing messages for smoother map tracking
-      const after = allSeiMessages[left + 1];
-      if (after && before.sei.latitude_deg && before.sei.longitude_deg &&
-          after.sei.latitude_deg && after.sei.longitude_deg) {
-        const span = after.frameIndex - before.frameIndex;
-        if (span > 0) {
-          const t = Math.min(1, Math.max(0, (frameIndex - before.frameIndex) / span));
-          const lat = before.sei.latitude_deg + (after.sei.latitude_deg - before.sei.latitude_deg) * t;
-          const lng = before.sei.longitude_deg + (after.sei.longitude_deg - before.sei.longitude_deg) * t;
-          // Shortest-arc heading interpolation (handles 359°→1° wraparound)
-          let dHeading = (after.sei.heading_deg || 0) - (before.sei.heading_deg || 0);
-          if (dHeading > 180) dHeading -= 360;
-          if (dHeading < -180) dHeading += 360;
-          const heading = (before.sei.heading_deg || 0) + dHeading * t;
-          return { ...before.sei, latitude_deg: lat, longitude_deg: lng, heading_deg: heading };
-        }
-      }
-
-      return before.sei;
-    },
-    [allSeiMessages, fps]
+    (time: number) => telemetryAt(allSeiMessages, time),
+    [allSeiMessages]
   );
 
   // Get camera angle for a specific time based on camera segments
@@ -814,7 +772,7 @@ export function VideoExporter({
       // Pre-load map tiles for all unique positions within export range
       const uniqueTiles = new Set<string>();
       for (const msg of allSeiMessages) {
-        const msgTime = msg.frameIndex / fps;
+        const msgTime = msg.time;
         if (msgTime >= exportStart && msgTime <= exportEnd) {
           if (msg.sei.latitude_deg && msg.sei.longitude_deg) {
             const tile = latLngToTile(msg.sei.latitude_deg, msg.sei.longitude_deg, 17);
@@ -1336,7 +1294,7 @@ export function VideoExporter({
       }
       tempVideo.src = '';
     }
-  }, [sequence, selectedAngle, allSeiMessages, fps, speedUnit, getSeiForTime, getAngleForTime, cameraSegments, trimPoints, showTelemetry, showDateTime, showMap, layout, layoutConfig, format, portraitLayout, portraitCameraConfig, portraitAlignConfig]);
+  }, [sequence, selectedAngle, allSeiMessages, speedUnit, getSeiForTime, getAngleForTime, cameraSegments, trimPoints, showTelemetry, showDateTime, showMap, layout, layoutConfig, format, portraitLayout, portraitCameraConfig, portraitAlignConfig]);
 
   const stopExport = useCallback(() => {
     abortRef.current = true;

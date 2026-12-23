@@ -1,13 +1,12 @@
 'use client';
 
 import { useMemo, useRef, useCallback, useEffect, useState } from 'react';
-import { SeiWithFrameIndex } from '@/lib/dashcam-mp4';
+import type { TimedSei } from '@/lib/telemetry-time';
 import { TrimPoints, CameraSegment, ANGLE_COLORS, ANGLE_LABELS, TeslaEvent } from '@/types/video';
 import { Tooltip } from './Tooltip';
 
 interface TelemetryTimelineProps {
-  allSeiMessages: SeiWithFrameIndex[];
-  fps: number;
+  allSeiMessages: TimedSei[];
   duration: number;
   currentTime: number;
   onSeek: (time: number) => void;
@@ -44,7 +43,6 @@ interface TrackData {
 
 export function TelemetryTimeline({
   allSeiMessages,
-  fps,
   duration,
   currentTime,
   onSeek,
@@ -66,26 +64,27 @@ export function TelemetryTimeline({
 }: TelemetryTimelineProps) {
   // Process telemetry data into timeline tracks
   const tracks = useMemo((): TrackData[] => {
-    if (allSeiMessages.length === 0 || fps <= 0) return [];
-
-    const frameToTime = (frameIndex: number) => frameIndex / fps;
-    const frameDuration = 1 / fps;
+    if (allSeiMessages.length === 0) return [];
 
     // Helper to build segments from boolean events
     const buildBooleanSegments = (
-      predicate: (sei: SeiWithFrameIndex) => boolean
+      predicate: (sei: TimedSei) => boolean
     ): EventSegment[] => {
       const segments: EventSegment[] = [];
       let currentSegment: EventSegment | null = null;
 
       for (const msg of allSeiMessages) {
-        const time = frameToTime(msg.frameIndex);
+        const { time, endTime } = msg;
+        if (currentSegment && time > currentSegment.endTime + 1e-8) {
+          segments.push(currentSegment);
+          currentSegment = null;
+        }
         const isActive = predicate(msg);
 
         if (isActive && !currentSegment) {
-          currentSegment = { startTime: time, endTime: time + frameDuration };
+          currentSegment = { startTime: time, endTime };
         } else if (isActive && currentSegment) {
-          currentSegment.endTime = time + frameDuration;
+          currentSegment.endTime = endTime;
         } else if (!isActive && currentSegment) {
           segments.push(currentSegment);
           currentSegment = null;
@@ -101,21 +100,25 @@ export function TelemetryTimeline({
 
     // Helper to build segments with intensity for continuous values
     const buildIntensitySegments = (
-      getValue: (sei: SeiWithFrameIndex) => number,
+      getValue: (sei: TimedSei) => number,
       threshold: number = 0.05
     ): EventSegment[] => {
       const segments: EventSegment[] = [];
       let currentSegment: EventSegment | null = null;
 
       for (const msg of allSeiMessages) {
-        const time = frameToTime(msg.frameIndex);
+        const { time, endTime } = msg;
+        if (currentSegment && time > currentSegment.endTime + 1e-8) {
+          segments.push(currentSegment);
+          currentSegment = null;
+        }
         const value = getValue(msg);
         const isActive = value > threshold;
 
         if (isActive && !currentSegment) {
-          currentSegment = { startTime: time, endTime: time + frameDuration, intensity: value };
+          currentSegment = { startTime: time, endTime, intensity: value };
         } else if (isActive && currentSegment) {
-          currentSegment.endTime = time + frameDuration;
+          currentSegment.endTime = endTime;
           // Update intensity to max seen in this segment
           currentSegment.intensity = Math.max(currentSegment.intensity || 0, value);
         } else if (!isActive && currentSegment) {
@@ -170,7 +173,7 @@ export function TelemetryTimeline({
         }, 0.1),
       },
     ];
-  }, [allSeiMessages, fps]);
+  }, [allSeiMessages]);
 
   // Dragging/scrubbing state
   const timelineRef = useRef<HTMLDivElement>(null);
